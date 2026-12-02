@@ -419,13 +419,27 @@ def player_public(request, pk):
     # Teams and achievements
     teams = profile.team_memberships.filter(is_approved=True).select_related('team', 'team__sport')
     earned_achievements = profile.user.achievements.select_related('achievement').order_by('-created_at')
-    
+
+    # Per-sport career card + achievement progress, computed once from the
+    # match records (nothing here writes — awards happen when results land).
+    from content.achievements import achievement_groups, achievement_progress, player_stat_vocabulary
+    from tournaments.models import Sport
+    from tournaments.player_stats import player_sport_stats
+    career = player_sport_stats(profile)
+    vocabulary = player_stat_vocabulary(profile, career)
+    active_sport_ids = set(Sport.objects.filter(slug__in=list(career)).values_list('pk', flat=True))
+    ach_groups = achievement_groups(achievement_progress(profile, vocabulary), active_sport_ids)
+
     return render(request, 'accounts/player_public.html', {
         'profile': profile,
         'history': history,
         'matches_played_count': matches_played_count,
         'total_wins': total_wins,
         'earned_achievements': earned_achievements,
+        'sport_cards': list(career.values()),
+        'ach_groups': ach_groups,
+        'ach_earned': sum(g['earned'] for g in ach_groups),
+        'ach_total': sum(g['total'] for g in ach_groups),
         'teams': teams,
         'follower_count': profile.user.followers_users.count(),
         'following_count': profile.user.following_users.count(),

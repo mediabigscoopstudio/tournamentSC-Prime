@@ -159,7 +159,18 @@ class PlayerProfile(TimeStamped):
     workplace = models.JSONField(default=list, blank=True)
     emergency_contact_name = models.CharField(max_length=120, blank=True)
     emergency_contact_phone = models.CharField(max_length=20, blank=True)
-    
+
+    # Unclaimed profiles: created by an organizer for a player who has no
+    # account yet, so that person's results still build one career profile.
+    # They sit on an inactive placeholder User (see accounts.player_identity)
+    # and are flipped to claimed when the real person takes the profile over.
+    is_claimed = models.BooleanField(
+        default=True, help_text='False = created by an organizer, not yet claimed by the player.')
+    created_by = models.ForeignKey(
+        'accounts.OrganizerProfile', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='created_players',
+        help_text='The organizer who created this unclaimed profile.')
+
     # Social / Capability fields
     specialization = models.CharField(max_length=120, blank=True, help_text="Position or specialization")
     followed_sports = models.ManyToManyField('tournaments.Sport', blank=True, related_name='followers')

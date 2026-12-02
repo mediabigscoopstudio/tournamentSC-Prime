@@ -90,6 +90,9 @@ def send_player_welcome_task(self, player_profile_id, tournament_id):
     t = Tournament.objects.select_related('organizer__user', 'sport', 'venue').filter(pk=tournament_id).first()
     if not player or not t:
         return
+    from accounts.player_identity import is_placeholder
+    if is_placeholder(player.user):      # unclaimed profile: no real inbox behind it
+        return
     try:
         _send('player_welcome', f'You\'re in! Welcome to "{t.name}"', player.user.email,
              {'player': player, 't': t})

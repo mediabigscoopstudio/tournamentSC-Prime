@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
-{% block title %}{{ profile.user.get_full_name|default:profile.user.display_name }} (@{{ profile.user.username }}) — TournamentSC{% endblock %}
+{% block title %}{{ profile.user.get_full_name|default:profile.user.display_name }}{% if profile.is_claimed %} (@{{ profile.user.username }}){% endif %} — TournamentSC{% endblock %}
 
 {% block content %}
 <style>
@@ -347,6 +347,34 @@
   color: #64748b;
   margin-top: 2px;
 }
+
+.tsc-achievement-main { min-width: 0; flex: 1; }
+.tsc-achievement-item.is-locked { opacity: .78; }
+.tsc-achievement-item.is-locked .tsc-achievement-badge { filter: grayscale(1); background: #f1f5f9; }
+.tsc-tier-gold:not(.is-locked) { border-color: #fde68a; background: #fffbeb; }
+.tsc-tier-silver:not(.is-locked) { border-color: #cbd5e1; background: #f8fafc; }
+.tsc-tier-bronze:not(.is-locked) { border-color: #fed7aa; background: #fff7ed; }
+.tsc-progress { height: 5px; border-radius: 999px; background: #e2e8f0; margin-top: 6px; overflow: hidden; }
+.tsc-progress > span { display: block; height: 100%; background: #10b981; border-radius: 999px; }
+.tsc-progress__t { font-size: 10.5px; color: #64748b; margin-top: 2px; font-weight: 600; }
+.tsc-achievement-when { color: #b45309; font-weight: 600; }
+.tsc-achgroup { margin-top: 10px; }
+.tsc-achgroup > summary { display: flex; justify-content: space-between; align-items: center; cursor: pointer;
+  font-size: 13px; font-weight: 700; color: var(--navy, #1B2340); padding: 6px 2px; list-style: none; }
+.tsc-achgroup > summary::-webkit-details-marker { display: none; }
+.tsc-achgroup__n { font-size: 11.5px; font-weight: 700; color: #64748b; background: #f1f5f9; border-radius: 999px; padding: 1px 8px; }
+
+/* Per-sport career cards */
+.tsc-sportcard + .tsc-sportcard { margin-top: 14px; padding-top: 14px; border-top: 1px solid #f1f5f9; }
+.tsc-sportcard__head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.tsc-sportcard__ico { font-size: 18px; }
+.tsc-sportcard__name { font-size: 14px; font-weight: 700; color: var(--navy, #1B2340); }
+.tsc-sportcard__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tsc-sportstat { background: #f8fafc; border: 1px solid #f1f5f9; border-radius: 10px; padding: 8px 6px; text-align: center; }
+.tsc-sportstat__v { font-family: var(--font-display, inherit); font-size: 15px; font-weight: 800; color: var(--navy, #1B2340); line-height: 1.15; }
+.tsc-sportstat__l { font-size: 10.5px; font-weight: 600; color: #64748b; margin-top: 2px; }
+.tsc-unclaimed { margin: 2px 0 0; font-size: 12px; font-weight: 600; color: #8a5a00; background: #fef3c7;
+  border: 1px solid #fde68a; border-radius: 999px; display: inline-block; padding: 2px 10px; }
 
 /* Teams List */
 .tsc-teams-list {
@@ -1134,7 +1162,13 @@
             </span>
           {% endif %}
         </h1>
-        <p class="tsc-profile-handle">@{{ profile.user.username }}</p>
+        {% if profile.is_claimed %}
+          <p class="tsc-profile-handle">@{{ profile.user.username }}</p>
+        {% else %}
+          <p class="tsc-unclaimed" title="Created by a tournament organizer from match records">
+            Unclaimed profile · built from tournament results
+          </p>
+        {% endif %}
 
         {% if profile.bio %}
           <p class="tsc-profile-bio">{{ profile.bio }}</p>
@@ -1154,15 +1188,19 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
             <a href="https://tournamentsc.com" target="_blank" rel="noopener">tournamentsc.com</a>
           </div>
+          {% if profile.is_claimed %}
           <div class="tsc-meta-item">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
             <span>Joined {{ profile.user.date_joined|date:"M Y" }}</span>
           </div>
+          {% endif %}
         </div>
 
         <!-- Action Button -->
         <div class="tsc-profile-actions">
-          {% if request.user == profile.user %}
+          {% if not profile.is_claimed %}
+            {# Nobody to follow yet: the account behind an unclaimed profile is a placeholder. #}
+          {% elif request.user == profile.user %}
             <button type="button" class="tsc-action-btn tsc-btn-outline" onclick="document.getElementById('edit-profile-modal').showModal()">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
               Edit Profile
@@ -1179,6 +1217,7 @@
         </div>
       </div>
 
+      {% if profile.is_claimed %}
       <!-- My Sports Card (Loaded dynamically from user profile) -->
       <div class="tsc-card">
         <div class="tsc-section-header">
@@ -1205,6 +1244,8 @@
           {% endfor %}
         </div>
       </div>
+
+      {% endif %}
 
       <!-- Genuine Statistics Grid -->
       <div class="tsc-card">
@@ -1271,24 +1312,63 @@
         </div>
       </div>
 
-      <!-- Achievements (Only when earned) -->
-      {% if earned_achievements.exists %}
+      {# Per-sport career cards #}
+      {% if sport_cards %}
+      <div class="tsc-card">
+        <div class="tsc-section-header">
+          <h2 class="tsc-section-title">Career by sport</h2>
+        </div>
+        {% for card in sport_cards %}
+          <div class="tsc-sportcard">
+            <div class="tsc-sportcard__head">
+              <span class="tsc-sportcard__ico">{{ card.icon }}</span>
+              <span class="tsc-sportcard__name">{{ card.sport_name }}</span>
+            </div>
+            <div class="tsc-sportcard__grid">
+              {% for d in card.display %}
+                <div class="tsc-sportstat">
+                  <div class="tsc-sportstat__v">{{ d.value }}</div>
+                  <div class="tsc-sportstat__l">{{ d.label }}</div>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {# Achievements: earned first, then progress toward the rest #}
+      {% if ach_total %}
       <div class="tsc-card">
         <div class="tsc-section-header">
           <h2 class="tsc-section-title">Achievements</h2>
-          <span class="tsc-meta-item">{{ earned_achievements.count }}</span>
+          <span class="tsc-meta-item">{{ ach_earned }} / {{ ach_total }}</span>
         </div>
-        <div class="tsc-achievements-list">
-          {% for ua in earned_achievements|slice:":4" %}
-            <div class="tsc-achievement-item">
-              <div class="tsc-achievement-badge">{{ ua.achievement.icon|default:"🏅" }}</div>
-              <div>
-                <div class="tsc-achievement-name">{{ ua.achievement.name }}</div>
-                <div class="tsc-achievement-desc">{{ ua.achievement.description|default:"Milestone achieved" }}</div>
-              </div>
+        {% for group in ach_groups %}
+          <details class="tsc-achgroup" {% if forloop.first or group.earned %}open{% endif %}>
+            <summary>
+              <span>{{ group.icon }} {{ group.name }}</span>
+              <span class="tsc-achgroup__n">{{ group.earned }}/{{ group.total }}</span>
+            </summary>
+            <div class="tsc-achievements-list">
+              {% for item in group.items %}
+                <div class="tsc-achievement-item {% if not item.earned %}is-locked{% endif %} tsc-tier-{{ item.achievement.tier|default:'none' }}">
+                  <div class="tsc-achievement-badge">{{ item.achievement.icon|default:"🏅" }}</div>
+                  <div class="tsc-achievement-main">
+                    <div class="tsc-achievement-name">{{ item.achievement.name }}</div>
+                    <div class="tsc-achievement-desc">{{ item.achievement.description|default:"Milestone achieved" }}</div>
+                    {% if item.earned %}
+                      <div class="tsc-achievement-desc tsc-achievement-when">Earned {{ item.earned_at|date:"M j, Y" }}</div>
+                    {% else %}
+                      <div class="tsc-progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ item.target }}" aria-valuenow="{{ item.current }}"><span style="width:{{ item.percent }}%"></span></div>
+                      <div class="tsc-progress__t">{{ item.current }} / {{ item.target }}</div>
+                    {% endif %}
+                  </div>
+                </div>
+              {% endfor %}
             </div>
-          {% endfor %}
-        </div>
+          </details>
+        {% endfor %}
       </div>
       {% endif %}
 
@@ -1327,6 +1407,7 @@
          ====================================================================== -->
     <main class="tsc-profile-main">
 
+      {% if profile.is_claimed %}
       <!-- Welcoming Content Introduction: "What's your next play?" -->
       <section class="tsc-play-banner">
         <div class="tsc-play-banner-head">
@@ -1402,12 +1483,13 @@
 
         </div>
       </section>
+      {% endif %}
 
 
       <!-- ======================================================================
            STATE A: BRAND NEW USER (Friendly Empty State, Not Empty Dashed Shelves)
            ====================================================================== -->
-      {% if not has_any_content %}
+      {% if not has_any_content and profile.is_claimed %}
       <section class="tsc-empty-state-card">
         <div class="tsc-empty-illustration-wrap">
           <!-- Athletic Player & Ball Illustration -->

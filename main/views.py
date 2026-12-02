@@ -115,7 +115,7 @@ def home(request):
         'news': News.objects.published().select_related('sport')[:3],
         'stats': {
             'tournaments': Tournament.objects.exclude(status='DRAFT').filter(is_removed=False).count(),
-            'players': PlayerProfile.objects.filter(user__is_suspended=False).count(),
+            'players': PlayerProfile.objects.filter(user__is_suspended=False, is_claimed=True).count(),
             'teams': Team.objects.count(),
             'organizers': OrganizerProfile.objects.count(),
             'cities': 100,
@@ -314,7 +314,9 @@ def team_detail(request, pk):
 def players_list(request):
     """Public player directory."""
     q = request.GET.get('q', '').strip()
-    qs = PlayerProfile.objects.select_related('user').filter(user__is_suspended=False)
+    # Unclaimed profiles (organizer-created, no account yet) are reachable from
+    # fixtures and rosters but are not listed in the public directory.
+    qs = PlayerProfile.objects.select_related('user').filter(user__is_suspended=False, is_claimed=True)
     if q:
         qs = qs.filter(Q(user__first_name__icontains=q) | Q(user__username__icontains=q) |
                        Q(city__icontains=q))

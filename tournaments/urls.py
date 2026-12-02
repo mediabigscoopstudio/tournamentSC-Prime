@@ -104,7 +104,7 @@ urlpatterns = [
     path('organizer/t/<slug:slug>/categories/create', views.category_create, name='category_create'),
     path('organizer/t/<slug:slug>/categories/delete', views.category_delete, name='category_delete'),
     path('organizer/t/<slug:slug>/fixtures/set-category', views.fixture_set_category, name='fixture_set_category'),
-    path('organizer/participants/search', views.participant_search, name='participant_search'),
+    path('organizer/t/<slug:slug>/players/search', views.player_search, name='player_search'),
     path('organizer/t/<slug:slug>/fixtures/pools/add-fixture', views.pool_fixture_add,
          name='pool_fixture_add'),
     path('organizer/t/<slug:slug>/fixtures/pools/build', views.pool_fixture_build,

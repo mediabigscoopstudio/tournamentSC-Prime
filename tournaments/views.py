@@ -3,7 +3,7 @@ import csv
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import approved_organizer_required, player_required, login_required_msg
+from accounts import player_identity as pid
 from accounts.models import Follow, Notification, PlayerProfile
 from . import constants as C
 from .emails import send_fixtures_created, send_player_welcome, send_tournament_published
@@ -44,6 +45,42 @@ def _owned(request, slug):
     if not (is_owner or is_co_organizer):
         raise PermissionDenied('You do not manage this tournament.')
     return t
+
+
+# ----------------------------------------------------------------------
+# Player profiles on entries (see accounts/player_identity.py)
+# ----------------------------------------------------------------------
+def _picked_profile(request, t):
+    """(profile, error) for the player the organizer picked from the type-ahead.
+
+    (None, None) means nothing was picked — the caller falls back to the typed
+    name. A bad or unavailable id is an error, never silently a new profile.
+    """
+    raw = (request.POST.get('player_id') or '').strip()
+    if not raw:
+        return None, None
+    profile = PlayerProfile.objects.select_related('user').filter(pk=raw).first() if raw.isdigit() else None
+    if profile is None or not pid.can_use_profile(t.organizer, profile):
+        return None, 'That player is not available to add.'
+    if profile.pk in pid.entered_player_ids(t):
+        return None, f'{profile.user.display_name} is already entered in this tournament.'
+    return profile, None
+
+
+def _link_for_import(t, taken, name, phone='', rating=None):
+    """Unclaimed profile for one imported row. `taken` collects profile ids used
+    so far, so two rows with the same name inside one import stay two people."""
+    profile = pid.resolve_profile_for_entry(t.organizer, name, phone=phone, rating=rating,
+                                            exclude_ids=taken)
+    taken.add(profile.pk)
+    return profile
+
+
+def _tell_added(profile, message, url=''):
+    """In-app notice for a real (claimed) player an organizer entered. Unclaimed
+    profiles have nobody to tell."""
+    if profile.is_claimed:
+        Notification.push(profile.user, message, url=url, verb='added')
 
 
 def _is_pair_tournament(t):
@@ -243,15 +280,24 @@ def team_member_add(request, slug, team_id):
     t = _owned(request, slug)
     team = get_object_or_404(Team, id=team_id, entries__tournament=t)
     name = (request.POST.get('display_name') or '').strip()
-    if not name:
+    picked, pick_error = _picked_profile(request, t)
+    if pick_error:
+        messages.error(request, pick_error)
+    elif not name and picked is None:
         messages.error(request, 'Enter a name for the roster entry.')
     elif _is_pair_tournament(t) and team.memberships.count() >= 2:
         messages.error(request, 'Doubles pairs are limited to 2 players.')
     else:
-        TeamMembership.objects.create(team=team, display_name=name,
+        # Picked from the type-ahead -> that profile; typed -> reuse/create an
+        # unclaimed one, so this player's results build a career either way.
+        profile = picked or pid.resolve_profile_for_entry(
+            t.organizer, name, exclude_ids=pid.entered_player_ids(t))
+        TeamMembership.objects.create(team=team, player=profile,
+                                      display_name=profile.user.display_name,
                                       jersey_number=request.POST.get('jersey_number', ''),
                                       is_approved=True)
-        messages.success(request, f'Added {name} to {team.name}.')
+        _tell_added(profile, f'You were added to {team.name} in {t.name}.', t.get_absolute_url())
+        messages.success(request, f'Added {profile.user.display_name} to {team.name}.')
     return redirect('participants_manage', slug=slug)
 
 
@@ -280,7 +326,7 @@ def team_member_rename(request, slug, team_id, membership_id):
     t = _owned(request, slug)
     membership = get_object_or_404(TeamMembership, id=membership_id, team_id=team_id,
                                    team__entries__tournament=t)
-    if membership.player_id:
+    if membership.player_id and membership.player.is_claimed:
         messages.error(request, 'This player is linked to an account — rename it from their profile instead.')
         return redirect('participants_manage', slug=slug)
 
@@ -289,6 +335,10 @@ def team_member_rename(request, slug, team_id, membership_id):
         messages.error(request, 'Enter a player name.')
     elif len(new_name) > 120:
         messages.error(request, 'Player name is too long (max 120 characters).')
+    elif membership.player_id:
+        # An unclaimed profile: rename the person (and every entry that copied the name).
+        pid.rename_unclaimed(membership.player, new_name)
+        messages.success(request, f'Player renamed to "{pid.clean_name(new_name)}".')
     else:
         membership.display_name = new_name
         membership.save(update_fields=['display_name'])
@@ -318,15 +368,17 @@ def team_members_bulk_import(request, slug, team_id):
     # Skip roster names already on the team (case-insensitive), per the
     # account-less display_name model that has no DB uniqueness of its own.
     existing = {m.display_name.casefold()
-                for m in team.memberships.filter(player__isnull=True)
+                for m in team.memberships.filter(Q(player__isnull=True) | Q(player__is_claimed=False))
                 if m.display_name}
 
+    taken = pid.entered_player_ids(t)
     added, dupes = 0, 0
     for row in parsed.members:
         if row['name'].casefold() in existing:
             dupes += 1
             continue
-        TeamMembership.objects.create(team=team, display_name=row['name'],
+        profile = _link_for_import(t, taken, row['name'])
+        TeamMembership.objects.create(team=team, player=profile, display_name=profile.user.display_name,
                                       jersey_number=row['jersey'], is_approved=True)
         existing.add(row['name'].casefold())
         added += 1
@@ -390,6 +442,7 @@ def participants_bulk_import(request, slug):
     pair_capped = 0
     is_pair = _is_pair_tournament(t)
     row_errors = []
+    taken = pid.entered_player_ids(t)
 
     for team_name, rows in _group_rows_by_team(parsed.rows):
         try:
@@ -407,7 +460,7 @@ def participants_bulk_import(request, slug):
                         row_errors.append(f'Row {row.excel_row}: {row.error}.')
                         continue
                     existing = team.memberships.filter(
-                        player__isnull=True,
+                        Q(player__isnull=True) | Q(player__is_claimed=False),
                         display_name__iexact=row.participant_name).first()
                     if existing:
                         skipped_existing += 1
@@ -415,7 +468,9 @@ def participants_bulk_import(request, slug):
                     if is_pair and team.memberships.count() >= 2:
                         pair_capped += 1
                         continue
-                    TeamMembership.objects.create(team=team, display_name=row.participant_name,
+                    profile = _link_for_import(t, taken, row.participant_name, phone=row.phone)
+                    TeamMembership.objects.create(team=team, player=profile,
+                                                  display_name=profile.user.display_name,
                                                   jersey_number=row.jersey, phone_number=row.phone,
                                                   is_approved=True)
                     created_participants += 1
@@ -471,11 +526,24 @@ def member_decide(request, slug, membership_id, decision):
 def individual_add(request, slug):
     t = _owned(request, slug)
     form = IndividualEntryForm(request.POST, tournament=t)
-    if form.is_valid():
+    picked, pick_error = _picked_profile(request, t)
+    if pick_error:
+        messages.error(request, pick_error)
+    elif form.is_valid():
         reg = form.save(commit=False)
         reg.tournament = t
         reg.status = 'APPROVED'
+        # Picked from the type-ahead -> that profile; typed -> reuse/create an
+        # unclaimed one so this entrant's results build a career.
+        profile = picked or pid.resolve_profile_for_entry(
+            t.organizer, reg.display_name, phone=reg.phone_number, rating=reg.rating,
+            exclude_ids=pid.entered_player_ids(t))
+        reg.player = profile
+        reg.display_name = profile.user.display_name
+        if not reg.rating and profile.rating and t.sport.slug == 'chess':
+            reg.rating = profile.rating
         reg.save()
+        _tell_added(profile, f'You were registered for {t.name}.', t.get_absolute_url())
         messages.success(request, f'Registered {reg.name}.')
     else:
         messages.error(request, 'Could not add entrant — a display name is required.')
@@ -508,7 +576,9 @@ def individual_bulk_import(request, slug):
         return redirect('participants_manage', slug=slug)
 
     existing = {r.display_name.casefold()
-                for r in t.registrations.filter(player__isnull=True) if r.display_name}
+                for r in t.registrations.filter(Q(player__isnull=True) | Q(player__is_claimed=False))
+                if r.display_name}
+    taken = pid.entered_player_ids(t)
     created = skipped_existing = 0
     row_errors = []
     for row in parsed.rows:
@@ -518,7 +588,9 @@ def individual_bulk_import(request, slug):
         if row.participant_name.casefold() in existing:
             skipped_existing += 1
             continue
-        IndividualRegistration.objects.create(tournament=t, display_name=row.participant_name,
+        profile = _link_for_import(t, taken, row.participant_name, phone=row.phone)
+        IndividualRegistration.objects.create(tournament=t, player=profile,
+                                              display_name=profile.user.display_name,
                                               phone_number=row.phone, status='APPROVED')
         existing.add(row.participant_name.casefold())
         created += 1
@@ -543,7 +615,7 @@ def individual_bulk_import(request, slug):
 def registration_rename(request, slug, reg_id):
     t = _owned(request, slug)
     reg = get_object_or_404(IndividualRegistration, id=reg_id, tournament=t)
-    if reg.player_id:
+    if reg.player_id and reg.player.is_claimed:
         messages.error(request, 'This entrant is linked to an account — rename it from their profile instead.')
         return redirect('participants_manage', slug=slug)
 
@@ -552,6 +624,10 @@ def registration_rename(request, slug, reg_id):
         messages.error(request, 'Enter an entrant name.')
     elif len(new_name) > 120:
         messages.error(request, 'Entrant name is too long (max 120 characters).')
+    elif reg.player_id:
+        # An unclaimed profile: rename the person (and every entry that copied the name).
+        pid.rename_unclaimed(reg.player, new_name)
+        messages.success(request, f'Entrant renamed to "{pid.clean_name(new_name)}".')
     else:
         reg.display_name = new_name
         reg.save(update_fields=['display_name'])
@@ -1638,25 +1714,18 @@ def chess_results_export(request, slug):
 
 
 @approved_organizer_required
-def participant_search(request):
-    """Name-search across this organizer's own past individual-registration
-    entrants (any of their tournaments), for the "Add an Entrant" form's
-    autocomplete — suggests a rating/phone to reuse instead of retyping."""
+def player_search(request, slug):
+    """Type-ahead for the "add player / add entrant" boxes on a tournament.
+
+    Suggests public players plus this organizer's own unclaimed profiles, with a
+    photo and a few career stats for the tournament's sport, so the organizer
+    can pick the right person instead of retyping a name. Players already
+    entered in this tournament are left out. Never returns contact details.
+    """
+    t = _owned(request, slug)
     q = (request.GET.get('q') or '').strip()
-    if len(q) < 2:
-        return JsonResponse({'results': []})
-    qs = (IndividualRegistration.objects
-          .filter(tournament__organizer=request.user.organizer_profile, display_name__icontains=q)
-          .order_by('-registered_at')[:200])
-    seen, results = set(), []
-    for r in qs:
-        key = r.display_name.strip().casefold()
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        results.append({'name': r.display_name, 'rating': r.rating, 'phone': r.phone_number})
-        if len(results) >= 10:
-            break
+    results = pid.search_players(q, t.organizer, sport_slug=t.sport.slug,
+                                 exclude_ids=pid.entered_player_ids(t))
     return JsonResponse({'results': results})
 
 

@@ -174,7 +174,7 @@ def feed(request):
         })
 
     # Players
-    p_qs = PlayerProfile.objects.select_related('user').prefetch_related('sports')
+    p_qs = PlayerProfile.objects.select_related('user').prefetch_related('sports').filter(is_claimed=True)
     if request.user.is_authenticated:
         p_qs = p_qs.exclude(user=request.user)
     for p in p_qs.order_by('-created_at')[:2]:
@@ -323,7 +323,7 @@ def content_upload(request):
             User = get_user_model()
             usernames = re.findall(r'@([A-Za-z0-9_.-]+)', post.description)
             if usernames:
-                tagged_users = list(User.objects.filter(username__in=usernames).exclude(id=request.user.id))
+                tagged_users = list(User.objects.filter(username__in=usernames, is_active=True).exclude(id=request.user.id))
                 if tagged_users:
                     post.tagged_users.add(*tagged_users)
                     for u in tagged_users:
@@ -354,7 +354,7 @@ def search_users(request):
     if not q:
         return JsonResponse({'users': []})
 
-    qs = User.objects.filter(username__icontains=q).select_related('player_profile')[:10]
+    qs = User.objects.filter(username__icontains=q, is_active=True).select_related('player_profile')[:10]
     data = []
     for u in qs:
         avatar = ''

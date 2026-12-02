@@ -2,6 +2,7 @@
 firing notifications, and keeping tournament status in sync with its fixtures.
 """
 from accounts.models import Follow, Notification
+from accounts.player_identity import is_placeholder
 
 from .emails import send_tournament_completed
 
@@ -53,7 +54,8 @@ def _notify_participants(fixture):
     url = fixture.get_absolute_url()
 
     def push(user):
-        if user and user.id not in seen:
+        # Unclaimed profiles sit on an inactive placeholder user — nobody to notify.
+        if user and user.id not in seen and not is_placeholder(user):
             seen.add(user.id)
             Notification.push(user, message, url=url, verb='result')
 

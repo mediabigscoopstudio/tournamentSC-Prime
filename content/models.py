@@ -245,9 +245,18 @@ class Achievement(models.Model):
     icon = models.CharField(max_length=8, default='🏅', help_text='An emoji, matching Sport.icon\'s convention.')
     criteria = models.JSONField(default=dict, help_text='e.g. {"wins": 10} or {"tournaments": 5}')
     is_active = models.BooleanField(default=True)
+    # Sport-scoped badges group under their sport on the player card. Blank
+    # sport = a platform-wide badge. Criteria keys for sport badges are the
+    # flat stat names from tournaments.player_stats.flat_stats, e.g.
+    # {"basketball.career_points": 100}.
+    sport = models.ForeignKey('tournaments.Sport', on_delete=models.SET_NULL, null=True, blank=True,
+                              related_name='achievements')
+    tier = models.CharField(max_length=8, blank=True,
+                            choices=[('bronze', 'Bronze'), ('silver', 'Silver'), ('gold', 'Gold')])
+    sort_order = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
-        ordering = ['name']
+        ordering = ['sort_order', 'name']
 
     def __str__(self):
         return f'{self.icon} {self.name}'

@@ -18,3 +18,9 @@ class Command(BaseCommand):
             created += int(was_created)
         self.stdout.write(self.style.SUCCESS(
             f'Sports seeded. {Sport.objects.count()} total ({created} new).'))
+        # Sport-scoped achievements link to their sport by FK; now that every sport
+        # exists, make sure the catalog is created and linked (idempotent).
+        from content.achievement_catalog import sync_catalog
+        from content.models import Achievement
+        made, updated = sync_catalog(Achievement, Sport)
+        self.stdout.write(f'Achievements: {made} created, {updated} updated.')

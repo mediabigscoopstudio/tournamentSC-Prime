@@ -8,37 +8,26 @@ result-notification side effects.
 import logging
 
 from celery import shared_task
-from django.db.models import Sum
 
 logger = logging.getLogger(__name__)
 
 
 def _stats_for(profile):
-    """Aggregate wins/tournaments-played for one PlayerProfile, from the
-    existing Standing rows (recomputed by the scoring engine on every result)."""
-    from tournaments.models import Standing
-    agg = Standing.objects.filter(player=profile).aggregate(total_wins=Sum('won'))
-    tournaments_played = Standing.objects.filter(player=profile).values('tournament_id').distinct().count()
-    return {'wins': agg['total_wins'] or 0, 'tournaments': tournaments_played}
+    """Back-compat alias: the vocabulary achievement criteria are written in."""
+    from .achievements import player_stat_vocabulary
+    return player_stat_vocabulary(profile)
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=30)
 def check_and_award_achievements_task(self, user_id):
     from accounts.models import PlayerProfile
 
-    from .models import Achievement, UserAchievement
-
     profile = PlayerProfile.objects.filter(user_id=user_id).first()
     if not profile:
         return
     try:
-        stats = _stats_for(profile)
-        already_earned = set(UserAchievement.objects.filter(
-            user_id=user_id).values_list('achievement_id', flat=True))
-        for achievement in Achievement.objects.filter(is_active=True).exclude(pk__in=already_earned):
-            criteria = achievement.criteria or {}
-            if all(stats.get(key, 0) >= threshold for key, threshold in criteria.items()):
-                UserAchievement.objects.get_or_create(user_id=user_id, achievement=achievement)
+        from .achievements import award_achievements
+        award_achievements(profile)
     except Exception as exc:
         logger.warning('Achievement check failed for user %s: %s', user_id, exc)
         try:

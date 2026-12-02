@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 {% load formtags %}
 {% block title %}Participants — {{ tournament.name }}{% endblock %}
 {% block content %}
@@ -127,8 +128,8 @@
                         </span>
                         <span class="trc-player__body">
                           <span class="trc-player__name">
-                            <span class="trc-player__name-text">{{ m.name }}</span>
-                            {% if not m.player_id %}
+                            <span class="trc-player__name-text">{% if m.player_id %}<a href="{{ m.player.get_absolute_url }}" target="_blank" rel="noopener" title="View player profile &amp; stats">{{ m.name }}</a>{% else %}{{ m.name }}{% endif %}</span>
+                            {% if not m.player_id or not m.player.is_claimed %}
                               <button type="button" class="name-edit-btn"
                                       data-rename-url="{% url 'team_member_rename' tournament.slug e.team.id m.id %}"
                                       data-rename-value="{{ m.display_name }}" data-rename-title="Rename player"
@@ -184,7 +185,7 @@
                         <svg class="ico" aria-hidden="true"><use href="#i-users"></use></svg>Player Name
                       </label>
                       <input class="tmc-input" id="pl-name-{{ e.id }}" name="display_name"
-                             placeholder="e.g. Amit Nayak" required>
+                             data-player-typeahead placeholder="Search or type a player name" required>
                     </div>
                     <div class="tmc-field">
                       <label class="tmc-label" for="pl-num-{{ e.id }}">
@@ -260,8 +261,8 @@
               {% for r in registrations %}
                 <tr>
                   <td>
-                    {{ r.name }}
-                    {% if not r.player_id %}
+                    {% if r.player_id %}<a href="{{ r.player.get_absolute_url }}" target="_blank" rel="noopener" title="View player profile &amp; stats">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}
+                    {% if not r.player_id or not r.player.is_claimed %}
                       <button type="button" class="name-edit-btn"
                               data-rename-url="{% url 'registration_rename' tournament.slug r.id %}"
                               data-rename-value="{{ r.display_name }}" data-rename-title="Rename entrant"
@@ -882,69 +883,17 @@ document.querySelectorAll('[data-open-dialog]').forEach(function (btn) {
   });
 })();
 </script>
-{% if not tournament.is_team_based %}
+<script src="{% static 'js/player-typeahead.js' %}"></script>
 <script>
-/* "Add an Entrant" name autocomplete — searches this organizer's own past
-   entrants (any of their tournaments) as you type, and fills in rating/
-   phone from whichever past registration matched, instead of retyping it
-   every time the same person enters a new event. Purely a client-side
-   convenience: it only pre-fills fields the organizer could type by hand. */
+/* Suggest existing player profiles (photo + career stats) in every add-player
+   box on this page: each team's roster form, and the single-entrant form. */
 (function () {
-  var form = document.getElementById('individual-add-form');
-  var nameInput = document.getElementById('id_display_name');
-  if (!form || !nameInput) return;
-  var ratingInput = document.getElementById('id_rating');
-  var phoneInput = document.getElementById('id_phone_number');
-
-  var list = document.createElement('div');
-  list.className = 'entrant-picker__list';
-  list.hidden = true;
-  list.style.position = 'absolute';
-  var wrap = document.createElement('div');
-  wrap.style.position = 'relative';
-  nameInput.parentNode.insertBefore(wrap, nameInput);
-  wrap.appendChild(nameInput);
-  wrap.appendChild(list);
-
-  var timer = null;
-  nameInput.addEventListener('input', function () {
-    var q = nameInput.value.trim();
-    if (timer) clearTimeout(timer);
-    if (q.length < 2) { list.hidden = true; return; }
-    timer = setTimeout(function () {
-      fetch('{% url "participant_search" %}?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          var results = data.results || [];
-          list.innerHTML = '';
-          if (!results.length) { list.hidden = true; return; }
-          results.forEach(function (r) {
-            var opt = document.createElement('button');
-            opt.type = 'button';
-            opt.className = 'entrant-picker__opt';
-            var sub = r.rating ? ('Rating: ' + r.rating) : (r.phone || '');
-            opt.innerHTML = '<span class="entrant-picker__name"></span>' +
-              (sub ? '<span class="entrant-picker__sub"></span>' : '');
-            opt.querySelector('.entrant-picker__name').textContent = r.name;
-            if (sub) opt.querySelector('.entrant-picker__sub').textContent = sub;
-            opt.addEventListener('mousedown', function (e) {
-              e.preventDefault();
-              nameInput.value = r.name;
-              if (ratingInput && r.rating) ratingInput.value = r.rating;
-              if (phoneInput && r.phone) phoneInput.value = r.phone;
-              list.hidden = true;
-            });
-            list.appendChild(opt);
-          });
-          list.hidden = false;
-        })
-        .catch(function () { list.hidden = true; });
-    }, 250);
+  var url = '{% url "player_search" tournament.slug %}';
+  document.querySelectorAll('input[data-player-typeahead]').forEach(function (i) {
+    PlayerTypeahead.init(i, url);
   });
-  nameInput.addEventListener('blur', function () {
-    setTimeout(function () { list.hidden = true; }, 150);
-  });
+  var entrant = document.querySelector('#individual-add-form #id_display_name');
+  if (entrant) PlayerTypeahead.init(entrant, url);
 })();
 </script>
-{% endif %}
 {% endblock %}
