@@ -1,0 +1,80 @@
+{% extends 'dash/base.html' %}
+{% block page_title %}Confirm deletion{% endblock %}
+{% block content %}
+
+<div class="dash-head">
+  <h1>Confirm deletion</h1>
+  <p class="muted">Nothing has been deleted yet. Review what will happen.</p>
+</div>
+
+{% if error %}<div class="panel tblcard" style="border-left:4px solid var(--live); margin-bottom:16px"><strong>{{ error }}</strong></div>{% endif %}
+
+<div class="stat-grid">
+  <div class="stat"><div class="n">{{ plan.count }}</div><div class="l">Files selected</div></div>
+  <div class="stat"><div class="n brand">{{ bytes_human }}</div><div class="l">Disk space freed</div></div>
+</div>
+
+{% if plan.blocks %}
+<div class="panel tblcard" style="margin-top:18px; border-left:4px solid var(--live)">
+  <strong>Blocked — these cannot be deleted</strong>
+  <ul style="margin:8px 0 0 18px">
+    {% for b in plan.blocks %}<li><strong>{{ b.title|default:b.ref }}</strong> — {{ b.text }}</li>{% endfor %}
+  </ul>
+  <p class="dim" style="margin:8px 0 0">Go back and deselect them, or unpublish the item first. The delete button stays off while any block remains.</p>
+</div>
+{% endif %}
+
+{% if plan.notes %}
+<div class="panel tblcard" style="margin-top:18px">
+  <ul style="margin:0 0 0 18px">{% for n in plan.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="table-wrap tblcard" style="margin-top:18px">
+  <table class="dtable">
+    <thead><tr><th>File</th><th>Belongs to</th><th class="n">Frees</th><th>Notes</th></tr></thead>
+    <tbody>
+      {% for it in preview %}
+        <tr>
+          <td class="mono" style="word-break:break-all" data-label="File">{{ it.name }}<div class="dim" style="font-size:12px">{{ it.src.label }}</div></td>
+          <td data-label="Belongs to">{{ it.ctx.title|truncatechars:48 }}<div><span class="badge badge-draft">{{ it.ctx.status }}</span></div></td>
+          <td class="n" data-label="Frees">{% if it.freed %}{{ it.freed|filesizeformat }}{% else %}—{% endif %}</td>
+          <td data-label="Notes">
+            {% if it.shared %}<span class="badge badge-info">Shared · stays on disk</span>{% endif %}
+            {% if it.missing %}<span class="badge badge-cancelled">Already missing</span>{% endif %}
+            {% for c in it.blocks %}<span class="badge badge-cancelled">Blocked</span>{% endfor %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if more %}<p class="dim">…and {{ more }} more file{{ more|pluralize }} not listed.</p>{% endif %}
+
+<form method="post" action="{% url 'dash_storage_confirm' %}" data-confirm-form {% if plan.blocks or not plan.count %}data-blocked="1"{% endif %}
+      class="panel tblcard" style="margin-top:18px">
+  {% csrf_token %}
+  <input type="hidden" name="refs_blob" value="{{ refs_blob }}">
+
+  {% if warnings %}
+    <strong>Please confirm each of these</strong>
+    {% for w in warnings %}
+      <label class="row-flex" style="gap:8px; margin:8px 0; align-items:flex-start">
+        <input type="checkbox" name="ack" value="{{ w.code }}" data-ack style="margin-top:3px">
+        <span>{{ w.text }} <span class="dim">({{ w.count }} file{{ w.count|pluralize }})</span></span>
+      </label>
+    {% endfor %}
+  {% endif %}
+
+  <label class="muted" for="confirm_text" style="display:block; margin-top:12px">Type <strong>DELETE</strong> to enable the button. This cannot be undone.</label>
+  <input class="input" id="confirm_text" name="confirm_text" autocomplete="off" data-confirm-text placeholder="DELETE" style="max-width:240px; margin-top:6px">
+
+  <div class="row-flex" style="margin-top:14px; gap:10px">
+    <button class="btn btn-danger" type="submit" data-confirm-btn disabled>Delete {{ plan.count }} file{{ plan.count|pluralize }}</button>
+    <a class="btn btn-ghost" href="{% url 'dash_storage_files' %}">Cancel</a>
+  </div>
+</form>
+
+{% load static %}
+<script src="{% static 'js/storage-admin.js' %}"></script>
+{% endblock %}

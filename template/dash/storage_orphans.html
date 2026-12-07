@@ -1,0 +1,53 @@
+{% extends 'dash/base.html' %}
+{% block page_title %}Storage · Orphan files{% endblock %}
+{% block content %}
+
+<div class="dash-head">
+  <h1>Orphan files on disk</h1>
+  <p class="muted"><a href="{% url 'dash_storage' %}">← Storage</a> · Files in the media folder that no record points at. Nothing here is used by the site.</p>
+</div>
+
+{% if unsupported %}
+  <div class="empty">{{ unsupported }}</div>
+{% elif not total %}
+  <div class="empty">No orphan files found. Every file on disk belongs to a record.</div>
+{% else %}
+<div class="stat-grid">
+  <div class="stat"><div class="n">{{ total }}</div><div class="l">Orphan files</div></div>
+  <div class="stat"><div class="n brand">{{ total_human }}</div><div class="l">Space they take</div></div>
+</div>
+<p class="dim" style="margin:10px 0">Scan is read-only. Symlinks and hidden files are ignored, and nothing outside the media folder is ever looked at. Each file is re-checked just before it is deleted.</p>
+
+<form method="post" action="{% url 'dash_storage_orphans' %}" data-confirm-form data-orphans="1">
+  {% csrf_token %}
+  <div class="table-wrap tblcard">
+    <table class="dtable">
+      <thead><tr><th style="width:34px"><input type="checkbox" id="select-page" aria-label="Select all"></th><th>Path</th><th class="n">Size</th><th>Modified</th></tr></thead>
+      <tbody>
+        {% for row in orphans %}
+          <tr>
+            <td><input type="checkbox" name="paths" value="{{ row.o.path }}" aria-label="Select {{ row.o.path }}"></td>
+            <td class="mono" style="word-break:break-all" data-label="Path">{{ row.o.path }}</td>
+            <td class="n" data-label="Size">{{ row.human }}</td>
+            <td class="mono" data-label="Modified">{{ row.o.modified|date:'d M Y' }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if hidden %}<p class="dim">Showing the largest {{ orphans|length }}. {{ hidden }} more are not listed — “Delete all” covers every orphan.</p>{% endif %}
+
+  <div class="panel tblcard" style="margin-top:16px">
+    <label class="muted" for="confirm_text" style="display:block">Type <strong>DELETE</strong> to enable the buttons. This cannot be undone.</label>
+    <input class="input" id="confirm_text" name="confirm_text" autocomplete="off" data-confirm-text placeholder="DELETE" style="max-width:240px; margin-top:6px">
+    <div class="row-flex" style="margin-top:14px; gap:10px; flex-wrap:wrap">
+      <button class="btn btn-danger btn-sm" type="submit" data-confirm-btn disabled>Delete selected</button>
+      <button class="btn btn-danger btn-sm" type="submit" name="all" value="1" data-confirm-btn disabled>Delete all {{ total }} orphans</button>
+    </div>
+  </div>
+</form>
+{% endif %}
+
+{% load static %}
+<script src="{% static 'js/storage-admin.js' %}"></script>
+{% endblock %}

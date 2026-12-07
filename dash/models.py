@@ -200,3 +200,44 @@ class SiteSetting(models.Model):
     def load(cls):
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+
+class MediaIndex(models.Model):
+    """A snapshot of every uploaded file the database points at, for the Storage screen.
+
+    File size lives on disk (or in a bucket), not in any model, so sorting or
+    totalling "everything by size" would mean touching every file on every page
+    load. This table is rebuilt on demand (`dash.storage.rebuild_index`, the
+    Rescan button or `manage.py scan_media`) and the screen queries it instead.
+
+    It is a *display cache only*. Nothing is ever deleted because of what this
+    table says: `dash.storage.plan_delete` and `delete_media` re-read the real
+    rows and the real files at the moment of the request.
+    """
+    source = models.CharField(max_length=30, help_text='Key into dash.storage.SOURCES.')
+    object_id = models.BigIntegerField()
+    kind = models.CharField(max_length=20, db_index=True)
+    path = models.CharField(max_length=500)
+    file_name = models.CharField(max_length=255)
+    size = models.BigIntegerField(null=True, blank=True, help_text='Bytes; null when the file is missing.')
+    missing = models.BooleanField(default=False, db_index=True)
+    uploaded_at = models.DateTimeField(null=True, blank=True)
+    title = models.CharField(max_length=255, blank=True)
+    owner_label = models.CharField(max_length=160, blank=True)
+    owner_id = models.IntegerField(null=True, blank=True, db_index=True)
+    owner_suspended = models.BooleanField(default=False)
+    parent_status = models.CharField(max_length=40, blank=True, db_index=True)
+    parent_live = models.BooleanField(default=False, db_index=True)
+    scanned_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['source', 'object_id'], name='uniq_media_index_row')]
+        indexes = [models.Index(fields=['-size']), models.Index(fields=['-uploaded_at'])]
+
+    def __str__(self):
+        return f'{self.source}#{self.object_id} {self.path}'
+
+    @property
+    def ref(self):
+        """The token the forms use to name this row: 'post_main:12'."""
+        return f'{self.source}:{self.object_id}'

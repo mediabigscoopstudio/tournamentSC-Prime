@@ -1,0 +1,61 @@
+{% extends 'dash/base.html' %}
+{% block page_title %}Storage{% endblock %}
+{% block content %}
+
+<div class="dash-head spread">
+  <div>
+    <h1>Storage &amp; cleanup</h1>
+    <p class="muted">Every uploaded file, with context. Select, preview, then delete — nothing is removed until you confirm.</p>
+  </div>
+  <form method="post" action="{% url 'dash_storage_rescan' %}">
+    {% csrf_token %}<input type="hidden" name="next" value="/dashboard/storage/">
+    <button class="btn btn-secondary btn-sm" type="submit">Rescan files</button>
+  </form>
+</div>
+
+{% if not data.total_files %}
+  <div class="empty">
+    No files indexed yet. Press <strong>Rescan files</strong> to read every upload and its size from storage.
+    On a large site, run <code>python manage.py scan_media</code> instead.
+  </div>
+{% else %}
+<div class="stat-grid">
+  <div class="stat"><div class="n">{{ data.total_files }}</div><div class="l">Files in use</div></div>
+  <div class="stat"><div class="n brand">{{ human_total }}</div><div class="l">Space used by them</div></div>
+  <div class="stat"><div class="n">{{ data.missing }}</div><div class="l">Records whose file is missing</div></div>
+  <div class="stat">
+    {% if orphans %}
+      <div class="n">{{ orphans.count }}</div><div class="l">Orphan files on disk · {{ orphan_human }}<br><span class="dim">scanned {{ orphans.at|date:'d M, H:i' }}</span></div>
+    {% else %}
+      <div class="n">—</div><div class="l">Orphan files (not scanned yet)</div>
+    {% endif %}
+  </div>
+</div>
+<p class="dim" style="margin:10px 0 0; font-size:12.5px">Index last rebuilt {{ data.last_scan|date:'d M Y, H:i' }}. Counts and sizes here come from that snapshot; every deletion re-checks the real files first.</p>
+
+<div class="row-flex" style="margin:18px 0; flex-wrap:wrap">
+  <a class="btn btn-primary btn-sm" href="{% url 'dash_storage_files' %}">Browse all files</a>
+  <a class="btn btn-secondary btn-sm" href="{% url 'dash_storage_files' %}?scope=notlive">Only media that is not live</a>
+  <a class="btn btn-secondary btn-sm" href="{% url 'dash_storage_files' %}?orphans=1">Records with a missing file</a>
+  <a class="btn btn-secondary btn-sm" href="{% url 'dash_storage_orphans' %}">Find orphan files on disk</a>
+</div>
+
+<div class="table-wrap tblcard">
+  <table class="dtable">
+    <thead><tr><th>Type</th><th class="n">Files</th><th class="n">Size</th><th class="n">Missing</th><th></th></tr></thead>
+    <tbody>
+      {% for k in kinds %}
+        <tr>
+          <td data-label="Type">{{ k.label }}</td>
+          <td class="n" data-label="Files">{{ k.n }}</td>
+          <td class="n" data-label="Size">{{ k.human }}</td>
+          <td class="n" data-label="Missing">{{ k.missing }}</td>
+          <td class="ta-r"><a class="btn btn-ghost btn-sm" href="{% url 'dash_storage_files' %}?kind={{ k.kind }}">View →</a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% endblock %}

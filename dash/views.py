@@ -82,6 +82,8 @@ def _nav(user):
     groups['System'].append({'key': 'logs', 'label': 'Activity log', 'icon': '🗒️',
                              'url': '/dashboard/logs/'})
     if user.is_superuser:
+        groups['System'].append({'key': 'storage', 'label': 'Storage', 'icon': '💾',
+                                 'url': '/dashboard/storage/'})
         groups['System'].append({'key': 'settings', 'label': 'Settings', 'icon': '⚙️',
                                  'url': '/dashboard/settings/'})
     return [{'name': name, 'items': groups[name]} for name in GROUP_ORDER if groups[name]]
